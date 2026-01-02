@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Financial Planner</title>
+
+  <!-- Plotly can be local (./plotly-2.30.0.min.js) or CDN -->
+  <script src="https://cdn.plot.ly/plotly-2.30.0.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#ffffff;
+      --panel:#ffffff;
+      --text:#111111;
+      --muted:#555555;
+      --line:#dddddd;
+      --soft:#f6f7f9;
+    }
+    body{
+      margin:0;
+      font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header{
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    header h1{ margin:0; font-size: 16px; font-weight: 750; }
+
+    .wrap{
+      display:grid;
+      grid-template-columns: minmax(360px, 460px) 1fr;
+      gap: 14px;
+      padding: 14px;
+      align-items:start;
+    }
+    @media (max-width: 1050px){
+      .wrap{ grid-template-columns: 1fr; }
+    }
+
+    .leftCol, .rightCol{
+      display:flex;
+      flex-direction:column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .card{
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow:hidden;
+      height: fit-content;
+    }
+    .hd{
+      padding: 12px 12px 10px;
+      border-bottom: 1px solid var(--line);
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 10px;
+      background: var(--soft);
+    }
+    .hd h2{ margin:0; font-size: 13px; letter-spacing: .2px; }
+    .bd{ padding: 12px; }
+
+    .grid{
+      display:grid;
+      gap: 10px;
+      grid-auto-rows: min-content;
+      align-content:start;
+    }
+    .row{ display:grid; grid-template-columns: 1fr 170px; gap: 10px; align-items:center; }
+    .row3{ display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    label{ color: var(--muted); font-size: 12px; }
+
+    input, select, textarea{
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #ffffff;
+      color: var(--text);
+      outline: none;
+      box-sizing: border-box;
+    }
+    input:focus, select:focus, textarea:focus{
+      border-color: rgba(0,0,0,.35);
+      box-shadow: 0 0 0 3px rgba(0,0,0,.08);
+    }
+
+    .btn{
+      border: 1px solid var(--line);
+      background: #ffffff;
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover{ background: rgba(0,0,0,.03); }
+    .btnDanger{ border-color: rgba(214,39,40,.35); color: #a31418; }
+
+    .note{ color: var(--muted); font-size: 12px; line-height: 1.35; }
+    .err{ color:#a31418; font-size:12px; white-space: pre-wrap; }
+    .small{ font-size: 12px; color: var(--muted); }
+
+    .items{ display:grid; gap: 10px; }
+    .item{ border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #ffffff; }
+    .itemTop{ display:flex; gap: 10px; align-items:center; justify-content:space-between; margin-bottom: 10px; }
+    .pill{ font-size: 11px; color: var(--muted); border:1px solid var(--line); padding: 3px 8px; border-radius: 999px; background: var(--soft); }
+    .itemGrid{ display:grid; gap: 8px; }
+
+    .addRow{ display:flex; gap: 8px; align-items:center; }
+    .addRow select{ width: 220px; }
+
+    .two{ display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 1050px){ .two{ grid-template-columns: 1fr; } }
+
+    /* Plot containers: fixed heights prevent “stretching” with long left column */
+    .plotBox{ height: 320px; }
+    .plotBoxTall{ height: 360px; }
+
+    .srOnly{
+      position:absolute;
+      width:1px;
+      height:1px;
+      padding:0;
+      margin:-1px;
+      overflow:hidden;
+      clip: rect(0,0,0,0);
+      white-space:nowrap;
+      border:0;
+    }
+  </style>
+</head>
+
+<body>
+<header>
+  <h1>Financial Planner</h1>
+</header>
+
+<div class="wrap">
+  <!-- LEFT -->
+  <div class="leftCol">
+    <section class="card">
+      <div class="hd">
+        <h2>Assumptions</h2>
+        <button class="btn" id="btnReset">Reset to defaults</button>
+      </div>
+      <div class="bd grid">
+        <div class="row">
+          <label>Start year</label>
+          <input id="startYear" type="number" step="1" value="2023">
+        </div>
+
+        <div class="row">
+          <label>End year</label>
+          <input id="endYear" type="number" step="1" value="2092">
+        </div>
+
+        <div class="row">
+          <label>Starting savings</label>
+          <input id="startSavings" type="number" step="1000" value="200000">
+        </div>
+
+        <div class="row">
+          <label>Inflation (%)</label>
+          <input id="inflation" type="number" step="0.1" value="4">
+        </div>
+
+        <div class="row">
+          <label>Annual return (%)</label>
+          <input id="annualReturn" type="number" step="0.1" value="7">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="hd">
+        <h2>Cash flows</h2>
+        <div class="addRow">
+          <select id="addType" aria-label="Cash flow type">
+            <option value="income">Income</option>
+            <option value="annual_expense">Annual expense</option>
+            <option value="rent">Rent</option>
+            <option value="windfall">Windfall</option>
+            <option value="mortgage_simple">Mortgage (simple)</option>
+            <option value="childcare">Childcare</option>
+          </select>
+          <button class="btn" id="btnAdd">Add</button>
+        </div>
+      </div>
+      <div class="bd">
+        <div class="note" style="margin-bottom:10px;">
+          Each item writes into an annual cashflow array. Income is positive; expenses are negative.
+        </div>
+        <div id="items" class="items"></div>
+      </div>
+    </section>
+
+    <div id="err" class="err" style="display:none;"></div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="rightCol">
+    <section class="two">
+      <section class="card">
+        <div class="hd"><h2>Net worth</h2></div>
+        <div class="bd"><div id="chartSavings" class="plotBoxTall"></div></div>
+      </section>
+
+      <section class="card">
+        <div class="hd"><h2>Net worth (first 10 years)</h2></div>
+        <div class="bd"><div id="chartSavings10" class="plotBoxTall"></div></div>
+      </section>
+    </section>
+
+    <section class="two">
+      <section class="card">
+        <div class="hd"><h2>Income</h2></div>
+        <div class="bd"><div id="chartIncome" class="plotBox"></div></div>
+      </section>
+
+      <section class="card">
+        <div class="hd"><h2>Expenses</h2></div>
+        <div class="bd"><div id="chartExpense" class="plotBox"></div></div>
+      </section>
+    </section>
+
+    <section class="two">
+      <section class="card">
+        <div class="hd"><h2>Save rate (first 10 years)</h2></div>
+        <div class="bd"><div id="chartSaveRate" class="plotBox"></div></div>
+      </section>
+
+      <section class="card">
+        <div class="hd"><h2>Net income (first 10 years)</h2></div>
+        <div class="bd"><div id="chartNetIncome" class="plotBox"></div></div>
+      </section>
+    </section>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+
+<script>
+  // If app.js fails to load or crashes early, the dropdown will remain empty.
+  // This makes the failure user-visible with a helpful message.
+  window.__fpBootWatchdog = window.setTimeout(function () {
+    var sel = document.getElementById("addType");
+    if (sel && sel.options && sel.options.length === 0) {
+      var err = document.getElementById("err");
+      if (err) {
+        err.style.display = "block";
+        err.textContent = "The app did not finish initializing (dropdown is empty). Confirm app.js is present next to index.html and that the file is not blocked by the browser.";
+      }
+    }
+  }, 800);
+</script>
+
+</body>
+</html>
