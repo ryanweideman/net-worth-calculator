@@ -124,6 +124,8 @@
     .plotBox{ height: 320px; }
     .plotBoxTall{ height: 360px; }
 
+    .span2{ grid-column: 1 / -1; }
+
     .srOnly{
       position:absolute;
       width:1px;
@@ -188,7 +190,7 @@
             <option value="annual_expense">Annual expense</option>
             <option value="rent">Rent</option>
             <option value="windfall">Windfall</option>
-            <option value="mortgage_simple">Mortgage (simple)</option>
+            <option value="mortgage_simple">Mortgage (amortized)</option>
             <option value="childcare">Childcare</option>
           </select>
           <button class="btn" id="btnAdd">Add</button>
@@ -208,14 +210,21 @@
   <!-- RIGHT -->
   <div class="rightCol">
     <section class="two">
-      <section class="card">
+      <section class="card span2">
         <div class="hd"><h2>Net worth</h2></div>
         <div class="bd"><div id="chartSavings" class="plotBoxTall"></div></div>
       </section>
+    </section>
+
+    <section class="two">
+      <section class="card">
+        <div class="hd"><h2>Assets</h2></div>
+        <div class="bd"><div id="chartAssets" class="plotBoxTall"></div></div>
+      </section>
 
       <section class="card">
-        <div class="hd"><h2>Net worth (first 10 years)</h2></div>
-        <div class="bd"><div id="chartSavings10" class="plotBoxTall"></div></div>
+        <div class="hd"><h2>Liabilities</h2></div>
+        <div class="bd"><div id="chartLiabilities" class="plotBoxTall"></div></div>
       </section>
     </section>
 
@@ -231,17 +240,7 @@
       </section>
     </section>
 
-    <section class="two">
-      <section class="card">
-        <div class="hd"><h2>Save rate (first 10 years)</h2></div>
-        <div class="bd"><div id="chartSaveRate" class="plotBox"></div></div>
-      </section>
-
-      <section class="card">
-        <div class="hd"><h2>Net income (first 10 years)</h2></div>
-        <div class="bd"><div id="chartNetIncome" class="plotBox"></div></div>
-      </section>
-    </section>
+    
   </div>
 </div>
 

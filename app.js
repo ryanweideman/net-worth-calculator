@@ -238,26 +238,100 @@
   }
 
   // Mirrors original mortgage approximation
-  function writeMortgageSimple(arr, startYear, it) {
-    const { start, termYears, price, downPct, ratePct } = it;
-    const idx0 = start - startYear;
+  function computeMortgageAmortization(it, startYear, durationYears) {
+    const cashflow = new Array(durationYears).fill(0);
+    const homeValue = new Array(durationYears).fill(0);
+    const balanceEnd = new Array(durationYears).fill(0);
+    const interestPaid = new Array(durationYears).fill(0);
+    const principalPaid = new Array(durationYears).fill(0);
+    const paymentTotal = new Array(durationYears).fill(0);
 
-    const down = price * (downPct / 100);
-    const principal = price - down;
+    const { start, termYears, price, downPct, ratePct } = it || {};
 
-    if (idx0 >= 0 && idx0 < arr.length) {
-      arr[idx0] -= down;
+    if (!Number.isFinite(start) || !Number.isFinite(termYears) || !Number.isFinite(price) || !Number.isFinite(downPct) || !Number.isFinite(ratePct)) {
+      return { cashflow, homeValue, balanceEnd, interestPaid, principalPaid, paymentTotal };
+    }
+    if (termYears <= 0 || price <= 0) {
+      return { cashflow, homeValue, balanceEnd, interestPaid, principalPaid, paymentTotal };
     }
 
-    const yearlyExpense = principal * (1 + ratePct / 100) / termYears;
-    for (let i = 0; i < termYears; i++) {
-      const idx = idx0 + i;
-      if (idx < 0 || idx >= arr.length) {
+    const idx0 = start - startYear;
+    const down = price * (downPct / 100);
+    const principal0 = Math.max(0, price - down);
+
+    const n = Math.round(termYears * 12);
+    const rm = (ratePct / 100) / 12;
+
+    const pow = rm === 0 ? 1 : Math.pow(1 + rm, n);
+    const monthlyPayment = rm === 0 ? (principal0 / n) : (principal0 * rm * pow / (pow - 1));
+
+    // Home exists from the start year onward (simple model: no appreciation).
+    for (let i = 0; i < durationYears; i++) {
+      if (i >= idx0) {
+        homeValue[i] = price;
+      }
+    }
+
+    if (idx0 >= 0 && idx0 < durationYears) {
+      cashflow[idx0] -= down;
+    }
+
+    let balance = principal0;
+    let monthsPaid = 0;
+
+    for (let y = 0; y < durationYears; y++) {
+      if (y < idx0) {
         continue;
       }
-      arr[idx] -= yearlyExpense;
+
+      let payY = 0;
+      let intY = 0;
+      let prinY = 0;
+
+      for (let m = 0; m < 12; m++) {
+        if (monthsPaid >= n || balance <= 1e-8) {
+          break;
+        }
+
+        const interest = balance * rm;
+        let principalPay = monthlyPayment - interest;
+
+        if (principalPay > balance) {
+          principalPay = balance;
+        }
+
+        balance -= principalPay;
+
+        payY += (interest + principalPay);
+        intY += interest;
+        prinY += principalPay;
+
+        monthsPaid += 1;
+      }
+
+      paymentTotal[y] = payY;
+      interestPaid[y] = intY;
+      principalPaid[y] = prinY;
+      balanceEnd[y] = balance;
+
+      if (payY > 0) {
+        cashflow[y] -= payY;
+      }
     }
+
+    return {
+      cashflow,
+      homeValue,
+      balanceEnd,
+      interestPaid,
+      principalPaid,
+      paymentTotal,
+      down,
+      principal0,
+      monthlyPayment
+    };
   }
+
 
   function writeChildcare(arr, startYear, it, inflationPct) {
     const { start, costsCsv } = it;
@@ -284,8 +358,13 @@
     const durationYears = clampInt(endYear - startYear + 1, 1, 200);
     const years = Array.from({ length: durationYears }, (_, i) => startYear + i);
 
+    const homeValueNom = new Array(durationYears).fill(0);
+    const loanBalanceNom = new Array(durationYears).fill(0);
+    const mortgageDetailNom = [];
+
+
     const itemSeriesNom = (items || []).map((it) => {
-      const series = new Array(durationYears).fill(0);
+      let series = new Array(durationYears).fill(0);
 
       if (it.type === "income") {
         writeIncome(series, startYear, it);
@@ -294,7 +373,24 @@
       } else if (it.type === "rent") {
         writeRent(series, startYear, it);
       } else if (it.type === "mortgage_simple") {
-        writeMortgageSimple(series, startYear, it);
+        const sched = computeMortgageAmortization(it, startYear, durationYears);
+        series = sched.cashflow;
+
+        for (let i = 0; i < durationYears; i++) {
+          homeValueNom[i] += sched.homeValue[i] || 0;
+          loanBalanceNom[i] += sched.balanceEnd[i] || 0;
+        }
+
+        mortgageDetailNom.push({
+          id: it.id,
+          label: it.label || "(unnamed)",
+          start: it.start,
+          termYears: it.termYears,
+          price: it.price,
+          downPct: it.downPct,
+          ratePct: it.ratePct,
+          ...sched
+        });
       } else if (it.type === "childcare") {
         writeChildcare(series, startYear, it, inflationPct);
       } else if (it.type === "windfall") {
@@ -308,6 +404,7 @@
         series
       };
     });
+
 
     const itemSeriesReal = itemSeriesNom.map((o) => ({
       ...o,
@@ -351,19 +448,21 @@
       savingsNom[i] = balance;
     }
 
+    const assetsNom = savingsNom.map((v, i) => v + (homeValueNom[i] || 0));
+    const liabilitiesNom = loanBalanceNom.slice();
+    const netWorthNom = assetsNom.map((v, i) => v - (liabilitiesNom[i] || 0));
+
     const incomeReal = incomeNom.map((v, i) => nominalToReal(v, i, inflationPct));
     const expenseReal = expenseNom.map((v, i) => nominalToReal(v, i, inflationPct));
     const netReal = netNom.map((v, i) => nominalToReal(v, i, inflationPct));
     const savingsReal = savingsNom.map((v, i) => nominalToReal(v, i, inflationPct));
     const returnEarnedReal = returnEarnedNom.map((v, i) => nominalToReal(v, i, inflationPct));
 
-    const saveRate = years.map((_, i) => {
-      const inc = incomeNom[i];
-      if (Math.abs(inc) < 1e-9) {
-        return 0;
-      }
-      return (netNom[i] / inc) * 100;
-    });
+    const homeValueReal = homeValueNom.map((v, i) => nominalToReal(v, i, inflationPct));
+    const loanBalanceReal = liabilitiesNom.map((v, i) => nominalToReal(v, i, inflationPct));
+    const assetsReal = assetsNom.map((v, i) => nominalToReal(v, i, inflationPct));
+    const liabilitiesReal = loanBalanceReal;
+    const netWorthReal = netWorthNom.map((v, i) => nominalToReal(v, i, inflationPct));
 
     return {
       startYear,
@@ -379,7 +478,11 @@
       savingsReal,
       returnEarnedReal,
 
-      saveRate
+      homeValueReal,
+      loanBalanceReal,
+      assetsReal,
+      liabilitiesReal,
+      netWorthReal
     };
   }
 
@@ -391,7 +494,7 @@
     { value: "annual_expense", label: "Annual expense" },
     { value: "rent", label: "Rent" },
     { value: "windfall", label: "Windfall" },
-    { value: "mortgage_simple", label: "Mortgage (simple)" },
+    { value: "mortgage_simple", label: "Mortgage (amortized)" },
     { value: "childcare", label: "Childcare" }
   ];
 
@@ -400,7 +503,7 @@
     annual_expense: "Annual expense",
     rent: "Rent",
     windfall: "Windfall",
-    mortgage_simple: "Mortgage (simple)",
+    mortgage_simple: "Mortgage (amortized)",
     childcare: "Childcare"
   };
 
@@ -548,7 +651,7 @@
           ]),
           el("div", {}, [
             el("label", { text: "\u00A0" }),
-            el("div", { className: "small", text: "Simple annual-payment approximation" })
+            el("div", { className: "small", text: "Standard fixed-rate amortization" })
           ])
         ])
       ];
@@ -683,10 +786,6 @@
     return P;
   }
 
-  function signedColors(values, posColor, negColor) {
-    return (values || []).map((v) => (Number(v) >= 0 ? posColor : negColor));
-  }
-
   function baseLayout(yTitle, { yIsPercent = false } = {}) {
     const yaxis = {
       title: yTitle,
@@ -779,22 +878,48 @@
     );
   }
 
-  function renderCharts(res) {
-    const n10 = Math.min(10, res.years.length);
-    const years10 = res.years.slice(0, n10);
-
+    function renderCharts(res) {
     const hoverNetWorth = res.years.map((yr, i) => {
-      const total = res.savingsReal[i];
+      const nw = res.netWorthReal[i];
+      const assets = res.assetsReal[i];
+      const liab = res.liabilitiesReal[i];
+      const liquid = res.savingsReal[i];
+      const home = res.homeValueReal[i];
       const net = res.netReal[i];
       const ret = res.returnEarnedReal[i];
+
       const lines = [
-        `Net worth: ${money(total)}`,
+        `Net worth: ${money(nw)}`,
+        `Assets: ${money(assets)} (Liquid: ${money(liquid)}, Home: ${money(home)})`,
+        `Liabilities: ${money(liab)}`,
+        "",
         `Net cash flow: ${moneySigned(net)}`,
         `Investment return: ${moneySigned(ret)}`,
         "",
         "Cash flows:",
         ...buildItemLines(res, i, { signFilter: "all", minAbs: 1 })
       ];
+
+      return hoverBox(String(yr), lines);
+    });
+
+    const hoverAssets = res.years.map((yr, i) => {
+      const assets = res.assetsReal[i];
+      const liquid = res.savingsReal[i];
+      const home = res.homeValueReal[i];
+
+      const lines = [
+        `Assets: ${money(assets)}`,
+        `Liquid: ${money(liquid)}`,
+        `Home: ${money(home)}`
+      ];
+
+      return hoverBox(String(yr), lines);
+    });
+
+    const hoverLiabilities = res.years.map((yr, i) => {
+      const liab = res.liabilitiesReal[i];
+      const lines = [`Liabilities: ${money(liab)}`];
       return hoverBox(String(yr), lines);
     });
 
@@ -820,54 +945,16 @@
       return hoverBox(String(yr), lines);
     });
 
-    const hoverSaveRate = years10.map((yr, i) => {
-      const rate = res.saveRate[i];
-      const lines = [
-        `Save rate: ${rate.toFixed(1)}%`,
-        `Net income: ${moneySigned(res.netReal[i])}`,
-        `Income: ${money(res.incomeReal[i])}`,
-        `Expenses: ${money(res.expenseReal[i])}`,
-        "",
-        "Cash flows:",
-        ...buildItemLines(res, i, { signFilter: "all", minAbs: 1 })
-      ];
-      return hoverBox(String(yr), lines);
-    });
+    // Net worth (Assets - Liabilities)
+    plotLine("chartSavings", res.years, res.netWorthReal, hoverNetWorth, { lineColor: "#1f77b4" });
 
-    const hoverNetIncome = years10.map((yr, i) => {
-      const total = res.netReal[i];
-      const lines = [
-        `Net income: ${moneySigned(total)}`,
-        `Income: ${money(res.incomeReal[i])}`,
-        `Expenses: ${money(res.expenseReal[i])}`,
-        "",
-        "Cash flows:",
-        ...buildItemLines(res, i, { signFilter: "all", minAbs: 1 })
-      ];
-      return hoverBox(String(yr), lines);
-    });
-
-    plotLine("chartSavings", res.years, res.savingsReal, hoverNetWorth, { lineColor: "#1f77b4" });
-    plotLine("chartSavings10", years10, res.savingsReal.slice(0, n10), hoverNetWorth.slice(0, n10), { lineColor: "#1f77b4" });
-
+    // Income / expenses
     plotBars("chartIncome", res.years, res.incomeReal, hoverIncome, { color: "#2ca02c" });
     plotBars("chartExpense", res.years, res.expenseReal, hoverExpense, { color: "#d62728" });
 
-    plotBars(
-      "chartSaveRate",
-      years10,
-      res.saveRate.slice(0, n10),
-      hoverSaveRate,
-      { color: signedColors(res.saveRate.slice(0, n10), "#2ca02c", "#d62728"), yIsPercent: true }
-    );
-
-    plotBars(
-      "chartNetIncome",
-      years10,
-      res.netReal.slice(0, n10),
-      hoverNetIncome,
-      { color: signedColors(res.netReal.slice(0, n10), "#2ca02c", "#d62728"), yIsPercent: false }
-    );
+    // Assets / liabilities
+    plotLine("chartAssets", res.years, res.assetsReal, hoverAssets, { lineColor: "#2ca02c" });
+    plotLine("chartLiabilities", res.years, res.liabilitiesReal, hoverLiabilities, { lineColor: "#d62728" });
   }
 
   // -------------------------
