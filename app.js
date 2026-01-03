@@ -117,11 +117,15 @@
   // -------------------------
   // Model / simulation (no DOM access)
   // -------------------------
-  const DEFAULT_CHILD_COSTS = [
+  const DEFAULT_CONFIGURABLE_EXPENSE_COSTS = [
     50000, 36000, 26000, 26000, 26000,
     20000, 20000, 20000, 20000, 20000,
     20000, 20000, 20000, 20000, 20000,
     20000, 20000, 20000, 30000, 30000, 30000, 30000
+  ];
+
+  const DEFAULT_CONFIGURABLE_INCOME_AMOUNTS = [
+    25000, 25000, 25000, 25000, 25000
   ];
 
   function uid() {
@@ -136,8 +140,30 @@
     return Math.max(min, Math.min(max, v));
   }
 
-  function defaultChildCostsCsv() {
-    return DEFAULT_CHILD_COSTS.join(", ");
+  function defaultConfigurableExpenseCostsCsv() {
+    return DEFAULT_CONFIGURABLE_EXPENSE_COSTS.join(", ");
+  }
+
+
+  function defaultConfigurableIncomeAmountsCsv() {
+    return DEFAULT_CONFIGURABLE_INCOME_AMOUNTS.join(", ");
+  }
+
+  function parseAmountsCsv(csv) {
+    const parts = String(csv || "")
+      .split(/[,\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+    if (parts.length === 0) {
+      return [];
+    }
+
+    const arr = parts.map((x) => Number(x));
+    if (arr.some((v) => !Number.isFinite(v))) {
+      throw new Error("Configurable income amounts must be a comma-separated (or newline-separated) list of numbers.");
+    }
+    return arr;
   }
 
   function parseCostsCsv(csv) {
@@ -152,7 +178,7 @@
 
     const arr = parts.map((x) => Number(x));
     if (arr.some((v) => !Number.isFinite(v))) {
-      throw new Error("Childcare costs must be a comma-separated (or newline-separated) list of numbers.");
+      throw new Error("Configurable expense costs must be a comma-separated (or newline-separated) list of numbers.");
     }
     return arr;
   }
@@ -167,31 +193,29 @@
 
   function defaultItems(startYear, endYear) {
     return [
-      { id: uid(), type: "income", label: "Income", start: startYear, end: startYear + 20, amount: 100000, growthPct: 4 },
-      { id: uid(), type: "annual_expense", label: "Expenses", start: startYear, end: endYear + 1, amount: 36000, growthPct: 4 }
+      { id: uid(), type: "income", label: "Recurring Annual Income", start: startYear, end: startYear + 20, amount: 100000, growthPct: 4 },
+      { id: uid(), type: "annual_expense", label: "Recurring Annual Expense", start: startYear, end: endYear + 1, amount: 36000, growthPct: 4 }
     ];
   }
 
+  
   function createNewItem(type, startYear) {
     const base = { id: uid(), type, label: "New item" };
 
     if (type === "income") {
-      return { ...base, label: "New income", start: startYear, end: startYear + 1, amount: 100000, growthPct: 0 };
+      return { ...base, label: "New recurring annual income", start: startYear, end: startYear + 1, amount: 100000, growthPct: 0 };
+    }
+    if (type === "configurable_income") {
+      return { ...base, label: "New configurable income", start: startYear, amountsCsv: defaultConfigurableIncomeAmountsCsv() };
     }
     if (type === "annual_expense") {
-      return { ...base, label: "New annual expense", start: startYear, end: startYear + 1, amount: 10000, growthPct: 0 };
-    }
-    if (type === "rent") {
-      return { ...base, label: "New rent", start: startYear, end: startYear + 1, monthly: 3000 };
-    }
-    if (type === "windfall") {
-      return { ...base, label: "New windfall", year: startYear, amount: 50000 };
+      return { ...base, label: "New recurring annual expense", start: startYear, end: startYear + 1, amount: 10000, growthPct: 0 };
     }
     if (type === "mortgage_simple") {
       return { ...base, label: "New mortgage", start: startYear, termYears: 30, price: 800000, downPct: 20, ratePct: 5 };
     }
-    if (type === "childcare") {
-      return { ...base, label: "New child", start: startYear, costsCsv: defaultChildCostsCsv() };
+    if (type === "configurable_expense") {
+      return { ...base, label: "New configurable expense", start: startYear, costsCsv: defaultConfigurableExpenseCostsCsv() };
     }
 
     return base;
@@ -216,24 +240,6 @@
         continue;
       }
       arr[idx] -= amount * Math.pow(1 + growthPct / 100, i);
-    }
-  }
-
-  function writeRent(arr, startYear, it) {
-    const { start, end, monthly } = it;
-    for (let y = start; y < end; y++) {
-      const idx = y - startYear;
-      if (idx < 0 || idx >= arr.length) {
-        continue;
-      }
-      arr[idx] -= (monthly * 12);
-    }
-  }
-
-  function writeWindfall(arr, startYear, it) {
-    const idx = it.year - startYear;
-    if (idx >= 0 && idx < arr.length) {
-      arr[idx] += it.amount;
     }
   }
 
@@ -333,7 +339,7 @@
   }
 
 
-  function writeChildcare(arr, startYear, it, inflationPct) {
+  function writeConfigurableExpense(arr, startYear, it, inflationPct) {
     const { start, costsCsv } = it;
     const costs = parseCostsCsv(costsCsv);
 
@@ -349,6 +355,24 @@
       arr[idx] -= costs[i] * Math.pow(1 + inflationPct / 100, i);
     }
   }
+
+
+function writeConfigurableIncome(arr, startYear, it, inflationPct) {
+  const { start, amountsCsv } = it;
+  const amounts = parseAmountsCsv(amountsCsv);
+
+  if (!Number.isFinite(start) || amounts.length === 0) {
+    return;
+  }
+
+  for (let i = 0; i < amounts.length; i++) {
+    const idx = (start - startYear) + i;
+    if (idx < 0 || idx >= arr.length) {
+      continue;
+    }
+    arr[idx] += amounts[i] * Math.pow(1 + inflationPct / 100, i);
+  }
+}
 
   function simulate({ startYear, endYear, startSavings, inflationPct, annualReturnPct, items }) {
     if (endYear < startYear) {
@@ -370,8 +394,6 @@
         writeIncome(series, startYear, it);
       } else if (it.type === "annual_expense") {
         writeAnnualExpense(series, startYear, it);
-      } else if (it.type === "rent") {
-        writeRent(series, startYear, it);
       } else if (it.type === "mortgage_simple") {
         const sched = computeMortgageAmortization(it, startYear, durationYears);
         series = sched.cashflow;
@@ -391,10 +413,10 @@
           ratePct: it.ratePct,
           ...sched
         });
-      } else if (it.type === "childcare") {
-        writeChildcare(series, startYear, it, inflationPct);
-      } else if (it.type === "windfall") {
-        writeWindfall(series, startYear, it);
+      } else if (it.type === "configurable_expense" || it.type === "childcare") {
+        writeConfigurableExpense(series, startYear, it, inflationPct);
+      } else if (it.type === "configurable_income") {
+        writeConfigurableIncome(series, startYear, it, inflationPct);
       }
 
       return {
@@ -490,25 +512,25 @@
   // UI (DOM rendering for items)
   // -------------------------
   const CASHFLOW_TYPE_OPTIONS = [
-    { value: "income", label: "Income" },
-    { value: "annual_expense", label: "Annual expense" },
-    { value: "rent", label: "Rent" },
-    { value: "windfall", label: "Windfall" },
+    { value: "income", label: "Recurring Annual Income" },
+    { value: "configurable_income", label: "Configurable Income" },
+    { value: "annual_expense", label: "Recurring Annual Expense" },
     { value: "mortgage_simple", label: "Mortgage (amortized)" },
-    { value: "childcare", label: "Childcare" }
+    { value: "configurable_expense", label: "Configurable expense" }
   ];
 
   const TYPE_LABELS = {
-    income: "Income",
-    annual_expense: "Annual expense",
-    rent: "Rent",
-    windfall: "Windfall",
+    income: "Recurring Annual Income",
+    configurable_income: "Configurable Income",
+    annual_expense: "Recurring Annual Expense",
     mortgage_simple: "Mortgage (amortized)",
-    childcare: "Childcare"
+    configurable_expense: "Configurable expense",
+    // Back-compat label for older configs:
+    childcare: "Configurable expense"
   };
 
   const NUMERIC_KEYS = new Set([
-    "start", "end", "year", "amount", "growthPct", "monthly", "termYears", "price", "downPct", "ratePct"
+    "start", "end", "amount", "growthPct", "termYears", "price", "downPct", "ratePct"
   ]);
 
   function populateTypeSelect(selectEl) {
@@ -576,50 +598,36 @@
       ];
     }
 
+
+if (item.type === "configurable_income") {
+  return [
+    el("div", { className: "row3" }, [
+      el("div", {}, [
+        el("label", { htmlFor: fieldId(item.id, "start"), text: "Start year" }),
+        el("input", { id: fieldId(item.id, "start"), dataset: { k: "start" }, type: "number", step: "1", value: item.start ?? "" })
+      ]),
+      el("div", {}, [
+        el("label", { text: " " }),
+        el("div", { className: "small", text: "Amounts are per-year amounts. Inflation is applied from the start year." })
+      ]),
+      el("div", {}, [
+        el("label", { text: " " }),
+        el("button", { className: "btn", type: "button", dataset: { action: "cfgIncomeDefaults" }, text: "Reset amounts" })
+      ])
+    ]),
+    el("div", { style: "display:grid; gap:6px;" }, [
+      el("label", { htmlFor: fieldId(item.id, "amountsCsv"), text: "Amount per year (comma or newline separated)" }),
+      el("textarea", { id: fieldId(item.id, "amountsCsv"), dataset: { k: "amountsCsv" }, rows: 3, value: item.amountsCsv ?? defaultConfigurableIncomeAmountsCsv() })
+    ])
+  ];
+}
+
     if (item.type === "annual_expense") {
       return [
         commonYearsBlock(item),
         el("div", { className: "row" }, [
           el("label", { htmlFor: fieldId(item.id, "amount"), text: "Annual amount (positive)" }),
           el("input", { id: fieldId(item.id, "amount"), dataset: { k: "amount" }, type: "number", step: "100", value: item.amount ?? 0 })
-        ])
-      ];
-    }
-
-    if (item.type === "rent") {
-      return [
-        el("div", { className: "row3" }, [
-          el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "start"), text: "Start year" }),
-            el("input", { id: fieldId(item.id, "start"), dataset: { k: "start" }, type: "number", step: "1", value: item.start ?? "" })
-          ]),
-          el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "end"), text: "End year" }),
-            el("input", { id: fieldId(item.id, "end"), dataset: { k: "end" }, type: "number", step: "1", value: item.end ?? "" })
-          ]),
-          el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "monthly"), text: "Monthly rent" }),
-            el("input", { id: fieldId(item.id, "monthly"), dataset: { k: "monthly" }, type: "number", step: "50", value: item.monthly ?? 0 })
-          ])
-        ])
-      ];
-    }
-
-    if (item.type === "windfall") {
-      return [
-        el("div", { className: "row3" }, [
-          el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "year"), text: "Year" }),
-            el("input", { id: fieldId(item.id, "year"), dataset: { k: "year" }, type: "number", step: "1", value: item.year ?? "" })
-          ]),
-          el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "amount"), text: "Amount (+/−)" }),
-            el("input", { id: fieldId(item.id, "amount"), dataset: { k: "amount" }, type: "number", step: "1000", value: item.amount ?? 0 })
-          ]),
-          el("div", {}, [
-            el("label", { text: "\u00A0" }),
-            el("div", { className: "small", text: "Positive = income; negative = expense" })
-          ])
         ])
       ];
     }
@@ -657,20 +665,20 @@
       ];
     }
 
-    if (item.type === "childcare") {
+    if (item.type === "configurable_expense" || item.type === "childcare") {
       return [
         el("div", { className: "row3" }, [
           el("div", {}, [
-            el("label", { htmlFor: fieldId(item.id, "start"), text: "Child start year" }),
+            el("label", { htmlFor: fieldId(item.id, "start"), text: "Start year" }),
             el("input", { id: fieldId(item.id, "start"), dataset: { k: "start" }, type: "number", step: "1", value: item.start ?? "" })
           ]),
           el("div", {}, [
             el("label", { text: "\u00A0" }),
-            el("div", { className: "small", text: "Costs are per-year amounts. Inflation is applied from the child start year." })
+            el("div", { className: "small", text: "Costs are per-year amounts. Inflation is applied from this start year." })
           ]),
           el("div", {}, [
             el("label", { text: "\u00A0" }),
-            el("button", { className: "btn", type: "button", dataset: { action: "childDefaults" }, text: "Reset costs" })
+            el("button", { className: "btn", type: "button", dataset: { action: "cfgDefaults" }, text: "Reset costs" })
           ])
         ]),
         el("div", { style: "display:grid; gap:6px;" }, [
@@ -762,7 +770,19 @@
         return;
       }
 
-      if (action === "childDefaults") {
+      if (action === "cfgIncomeDefaults") {
+        const items = handlers.getItems();
+        const item = items.find((x) => x.id === id);
+        if (!item) {
+          return;
+        }
+
+        const textarea = itemEl.querySelector("textarea[data-k='amountsCsv']");
+        handlers.onResetConfigurableIncomeAmounts(item, textarea);
+        return;
+      }
+
+      if (action === "cfgDefaults") {
         const items = handlers.getItems();
         const item = items.find((x) => x.id === id);
         if (!item) {
@@ -770,7 +790,7 @@
         }
 
         const textarea = itemEl.querySelector("textarea[data-k='costsCsv']");
-        handlers.onResetChildCosts(item, textarea);
+        handlers.onResetConfigurableExpenseCosts(item, textarea);
       }
     });
   }
@@ -961,6 +981,343 @@
   // App orchestration
   // -------------------------
   const ASSUMPTION_INPUT_IDS = ["startYear", "endYear", "startSavings", "inflation", "annualReturn"];
+
+// -------------------------
+// Presets + Export / Import
+// -------------------------
+const PRESETS = [
+  {
+    id: "baseline",
+    label: "Baseline",
+    description: "Default recurring annual income and recurring annual expense."
+  },
+  {
+    id: "single_income_mortgage",
+    label: "Single income + mortgage",
+    description: "Example: one income stream, baseline expenses, and a fixed-rate mortgage starting in year +2."
+  },
+  {
+    id: "dual_income_family",
+    label: "Dual income + family costs",
+    description: "Example: two incomes, mortgage, and a configurable expense schedule (e.g., childcare-like)."
+  },
+  {
+    id: "high_saver",
+    label: "High saver",
+    description: "Example: higher income, lower expenses, and no mortgage."
+  }
+];
+
+function cloneItemWithNewId(it) {
+  // Shallow clone is enough; all nested fields are primitives.
+  return { ...it, id: uid() };
+}
+
+function buildPresetItems(presetId, startYear, endYear) {
+  if (presetId === "baseline") {
+    return defaultItems(startYear, endYear);
+  }
+
+  if (presetId === "single_income_mortgage") {
+    return [
+      { id: uid(), type: "income", label: "Recurring Annual Income", start: startYear, end: startYear + 30, amount: 175000, growthPct: 3 },
+      { id: uid(), type: "annual_expense", label: "Recurring Annual Expense", start: startYear, end: endYear + 1, amount: 60000, growthPct: 3 },
+      { id: uid(), type: "mortgage_simple", label: "Mortgage", start: startYear + 2, termYears: 30, price: 900000, downPct: 20, ratePct: 6.0 }
+    ];
+  }
+
+  if (presetId === "dual_income_family") {
+    return [
+      { id: uid(), type: "income", label: "Income A", start: startYear, end: startYear + 30, amount: 160000, growthPct: 3 },
+      { id: uid(), type: "income", label: "Income B", start: startYear, end: startYear + 30, amount: 140000, growthPct: 3 },
+      { id: uid(), type: "annual_expense", label: "Baseline expenses", start: startYear, end: endYear + 1, amount: 85000, growthPct: 3 },
+      { id: uid(), type: "mortgage_simple", label: "Mortgage", start: startYear + 2, termYears: 30, price: 1100000, downPct: 20, ratePct: 6.0 },
+      { id: uid(), type: "configurable_expense", label: "Configurable expense", start: startYear + 2, costsCsv: defaultConfigurableExpenseCostsCsv() }
+    ];
+  }
+
+  if (presetId === "high_saver") {
+    return [
+      { id: uid(), type: "income", label: "Recurring Annual Income", start: startYear, end: startYear + 25, amount: 250000, growthPct: 3 },
+      { id: uid(), type: "annual_expense", label: "Recurring Annual Expense", start: startYear, end: endYear + 1, amount: 65000, growthPct: 2 }
+    ];
+  }
+
+  return defaultItems(startYear, endYear);
+}
+
+function populatePresetsSelect(selectEl) {
+  if (!selectEl) {
+    return;
+  }
+  clear(selectEl);
+  for (const p of PRESETS) {
+    selectEl.append(el("option", { value: p.id, text: p.label }));
+  }
+  selectEl.value = PRESETS[0].id;
+}
+
+function setPresetDescription(presetId) {
+  const box = optById("presetDescription");
+  if (!box) {
+    return;
+  }
+  const p = PRESETS.find((x) => x.id === presetId);
+  box.textContent = p ? (p.description || "") : "";
+}
+
+function applySelectedPreset() {
+  const sel = optById("presetSelect");
+  const presetId = sel ? String(sel.value || "") : "baseline";
+
+  const assumptions = readAssumptions();
+  const items = buildPresetItems(presetId, assumptions.startYear, assumptions.endYear);
+
+  itemsState = items.map(cloneItemWithNewId);
+  renderItems(byId("items"), itemsState);
+  scheduleRender();
+}
+
+function safeString(x, fallback = "") {
+  return (x == null) ? fallback : String(x);
+}
+
+function coerceNum(x, fallback = 0) {
+  const n = Number(x);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeImportedItem(raw, startYearFallback) {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const tRaw = safeString(raw.type, "").trim();
+  const label = safeString(raw.label, "Imported item");
+
+  // Back-compat: childcare -> configurable_expense
+  if (tRaw === "childcare") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "configurable_expense",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      costsCsv: safeString(raw.costsCsv, defaultConfigurableExpenseCostsCsv())
+    };
+  }
+
+  // Back-compat: rent -> annual_expense (monthly * 12)
+  if (tRaw === "rent") {
+    const start = coerceNum(raw.start, startYearFallback);
+    const end = coerceNum(raw.end, start + 1);
+    const monthly = coerceNum(raw.monthly, 0);
+
+    return {
+      id: safeString(raw.id, uid()),
+      type: "annual_expense",
+      label,
+      start,
+      end,
+      amount: Math.abs(monthly * 12),
+      growthPct: 0
+    };
+  }
+
+  // Back-compat: windfall -> one-year income/expense
+  if (tRaw === "windfall") {
+    const year = coerceNum(raw.year, startYearFallback);
+    const amount = coerceNum(raw.amount, 0);
+
+    if (amount >= 0) {
+      return {
+        id: safeString(raw.id, uid()),
+        type: "income",
+        label,
+        start: year,
+        end: year + 1,
+        amount,
+        growthPct: 0
+      };
+    }
+
+    return {
+      id: safeString(raw.id, uid()),
+      type: "annual_expense",
+      label,
+      start: year,
+      end: year + 1,
+      amount: Math.abs(amount),
+      growthPct: 0
+    };
+  }
+
+  if (tRaw === "income") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "income",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      end: coerceNum(raw.end, startYearFallback + 1),
+      amount: coerceNum(raw.amount, 0),
+      growthPct: coerceNum(raw.growthPct, 0)
+    };
+  }
+
+  if (tRaw === "annual_expense") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "annual_expense",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      end: coerceNum(raw.end, startYearFallback + 1),
+      amount: Math.abs(coerceNum(raw.amount, 0)),
+      growthPct: coerceNum(raw.growthPct, 0)
+    };
+  }
+
+  if (tRaw === "mortgage_simple") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "mortgage_simple",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      termYears: coerceNum(raw.termYears, 30),
+      price: coerceNum(raw.price, 0),
+      downPct: coerceNum(raw.downPct, 20),
+      ratePct: coerceNum(raw.ratePct, 5)
+    };
+  }
+
+  if (tRaw === "configurable_expense") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "configurable_expense",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      costsCsv: safeString(raw.costsCsv, defaultConfigurableExpenseCostsCsv())
+    };
+  }
+
+  if (tRaw === "configurable_income") {
+    return {
+      id: safeString(raw.id, uid()),
+      type: "configurable_income",
+      label,
+      start: coerceNum(raw.start, startYearFallback),
+      amountsCsv: safeString(raw.amountsCsv, defaultConfigurableIncomeAmountsCsv())
+    };
+  }
+
+  return null;
+}
+
+function normalizeImportedConfig(obj) {
+  if (!obj || typeof obj !== "object") {
+    throw new Error("Invalid config file: expected a JSON object.");
+  }
+
+  const a = obj.assumptions || obj.inputs || obj;
+  // Support both { inflationPct } and { inflation }
+  const startYear = coerceNum(a.startYear, 2023);
+  const endYear = coerceNum(a.endYear, startYear + 30);
+  const startSavings = coerceNum(a.startSavings, 0);
+  const inflationPct = coerceNum((a.inflationPct != null ? a.inflationPct : a.inflation), 0);
+  const annualReturnPct = coerceNum((a.annualReturnPct != null ? a.annualReturnPct : a.annualReturn), 0);
+
+  const rawItems = Array.isArray(obj.items) ? obj.items : (Array.isArray(obj.cashFlows) ? obj.cashFlows : []);
+  const normalized = [];
+
+  const seen = new Set();
+  for (const raw of rawItems) {
+    const it = normalizeImportedItem(raw, startYear);
+    if (!it) {
+      continue;
+    }
+    // Ensure id uniqueness
+    if (seen.has(it.id)) {
+      it.id = uid();
+    }
+    seen.add(it.id);
+    normalized.push(it);
+  }
+
+  return {
+    assumptions: { startYear, endYear, startSavings, inflationPct, annualReturnPct },
+    items: normalized
+  };
+}
+
+function setAssumptionsInputs(assumptions) {
+  const map = {
+    startYear: assumptions.startYear,
+    endYear: assumptions.endYear,
+    startSavings: assumptions.startSavings,
+    inflation: assumptions.inflationPct,
+    annualReturn: assumptions.annualReturnPct
+  };
+
+  for (const [id, value] of Object.entries(map)) {
+    const node = optById(id);
+    if (!node) {
+      continue;
+    }
+    node.value = String(value);
+  }
+}
+
+function downloadJson(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  URL.revokeObjectURL(url);
+}
+
+function exportConfig() {
+  const assumptions = readAssumptions();
+  const payload = {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    assumptions,
+    items: itemsState
+  };
+
+  const fname = `networth-config-${assumptions.startYear}-${assumptions.endYear}.json`;
+  downloadJson(fname, payload);
+}
+
+async function readFileAsText(file) {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.readAsText(file);
+  });
+}
+
+async function importConfigFromFile(file) {
+  const txt = await readFileAsText(file);
+  let obj = null;
+  try {
+    obj = JSON.parse(txt);
+  } catch {
+    throw new Error("Invalid JSON file.");
+  }
+
+  const normalized = normalizeImportedConfig(obj);
+
+  setAssumptionsInputs(normalized.assumptions);
+  itemsState = normalized.items.map(cloneItemWithNewId);
+  renderItems(byId("items"), itemsState);
+  scheduleRender();
+}
+
   let itemsState = [];
 
   function setError(message) {
@@ -998,11 +1355,27 @@
     return { startYear, endYear, startSavings, inflationPct, annualReturnPct };
   }
 
+  function updateBaseYearNote(startYear) {
+    const y = Number(startYear);
+    const span = optById("baseYearText");
+    const box = optById("baseYearNote");
+    const text = Number.isFinite(y) ? String(y) : "";
+    if (span) {
+      span.textContent = text;
+      return;
+    }
+    if (box) {
+      box.textContent = `All dollars are valued in ${text} dollars`;
+    }
+  }
+
+
   function renderAll() {
     try {
       setError(null);
 
       const assumptions = readAssumptions();
+      updateBaseYearNote(assumptions.startYear);
       const res = simulate({ ...assumptions, items: itemsState });
 
       renderCharts(res);
@@ -1057,6 +1430,60 @@
     const select = byId("addType");
     populateTypeSelect(select);
 
+
+// Presets
+const presetSel = optById("presetSelect");
+if (presetSel) {
+  populatePresetsSelect(presetSel);
+  setPresetDescription(String(presetSel.value || ""));
+  presetSel.addEventListener("change", () => {
+    setPresetDescription(String(presetSel.value || ""));
+  });
+}
+const btnApplyPreset = optById("btnApplyPreset");
+if (btnApplyPreset) {
+  btnApplyPreset.addEventListener("click", () => {
+    try {
+      setError(null);
+      applySelectedPreset();
+    } catch (err) {
+      setError(String((err && err.message) || err));
+    }
+  });
+}
+
+// Export / Import
+const btnExport = optById("btnExport");
+if (btnExport) {
+  btnExport.addEventListener("click", () => {
+    try {
+      setError(null);
+      exportConfig();
+    } catch (err) {
+      setError(String((err && err.message) || err));
+    }
+  });
+}
+
+const btnImport = optById("btnImport");
+if (btnImport) {
+  btnImport.addEventListener("click", async () => {
+    try {
+      setError(null);
+      const fileEl = optById("fileImport");
+      const file = (fileEl && fileEl.files && fileEl.files[0]) ? fileEl.files[0] : null;
+      if (!file) {
+        throw new Error("Select a JSON file to import.");
+      }
+      await importConfigFromFile(file);
+      // Clear the input so importing the same file again still triggers change in some browsers.
+      fileEl.value = "";
+    } catch (err) {
+      setError(String((err && err.message) || err));
+    }
+  });
+}
+
     bindAssumptionInputs();
 
     byId("btnAdd").addEventListener("click", addSelectedItem);
@@ -1070,10 +1497,17 @@
         itemsState = next;
       },
       onMutate: scheduleRender,
-      onResetChildCosts: (item, textareaEl) => {
-        item.costsCsv = defaultChildCostsCsv();
+      onResetConfigurableExpenseCosts: (item, textareaEl) => {
+        item.costsCsv = defaultConfigurableExpenseCostsCsv();
         if (textareaEl) {
           textareaEl.value = item.costsCsv;
+        }
+        scheduleRender();
+      },
+      onResetConfigurableIncomeAmounts: (item, textareaEl) => {
+        item.amountsCsv = defaultConfigurableIncomeAmountsCsv();
+        if (textareaEl) {
+          textareaEl.value = item.amountsCsv;
         }
         scheduleRender();
       }

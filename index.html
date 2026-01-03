@@ -28,6 +28,8 @@
       border-bottom: 1px solid var(--line);
       background: var(--panel);
     }
+    .headerTools{ margin-top: 12px; }
+    #baseYearNote{ margin-top: 6px; }
     header h1{ margin:0; font-size: 16px; font-weight: 750; }
 
     .wrap{
@@ -104,6 +106,28 @@
     .btn:hover{ background: rgba(0,0,0,.03); }
     .btnDanger{ border-color: rgba(214,39,40,.35); color: #a31418; }
 
+        .btnSmall{ padding: 6px 8px; font-size: 11px; border-radius: 10px; }
+
+    /* Light gray action buttons for import/export */
+    .btnSecondary{
+      background: #f0f1f3;
+      border-color: rgba(0,0,0,.18);
+      color: var(--text);
+    }
+    .btnSecondary:hover{ background: #e7e9ec; }
+
+    /* Keeps buttons from stretching full width inside CSS grid containers */
+    .btnNarrow{
+      width: auto;
+      justify-self: start;
+      align-self: start;
+    }
+
+    /* (Unused currently) Dark action button style */
+    .btnAction{ background: #111; border-color: #111; color: #fff; }
+    .btnAction:hover{ background: #000; }
+    .smallInput{ font-size: 11px; }
+
     .note{ color: var(--muted); font-size: 12px; line-height: 1.35; }
     .err{ color:#a31418; font-size:12px; white-space: pre-wrap; }
     .small{ font-size: 12px; color: var(--muted); }
@@ -143,6 +167,45 @@
 <body>
 <header>
   <h1>Net Worth Calculator</h1>
+  <div class="note" id="baseYearNote">All dollars are valued in <span id="baseYearText"></span> dollars</div>
+
+  <div class="two headerTools">
+<section class="card">
+  <div class="hd">
+    <h2>Presets</h2>
+    <button class="btn" id="btnApplyPreset" type="button">Apply preset</button>
+  </div>
+  <div class="bd grid">
+    <div style="display:grid; gap:6px;">
+      <label for="presetSelect">Scenario</label>
+      <select id="presetSelect" aria-label="Preset scenario"></select>
+    </div>
+    <div id="presetDescription" class="note"></div>
+  </div>
+</section>
+<section class="card">
+  <div class="hd">
+    <h2>Save / load</h2>
+  </div>
+  <div class="bd grid">
+    <div style="display:grid; gap:6px;">
+      <label>Export configuration</label>
+      <button class="btn btnSecondary btnSmall btnNarrow" id="btnExport" type="button">Export Configuration</button>
+    </div>
+
+    <div style="display:grid; gap:6px;">
+      <label for="fileImport">Import configuration</label>
+      <input id="fileImport" type="file" accept=".json,application/json" class="smallInput">
+    </div>
+
+    <button class="btn btnSecondary btnSmall btnNarrow" id="btnImport" type="button">Import Configuration</button>
+
+    <div class="note">
+      Export saves assumptions and cash flows to a JSON file you can import later.
+    </div>
+  </div>
+</section>
+  </div>
 </header>
 
 <div class="wrap">
@@ -181,17 +244,17 @@
       </div>
     </section>
 
-    <section class="card">
+
+<section class="card">
       <div class="hd">
         <h2>Cash flows</h2>
         <div class="addRow">
           <select id="addType" aria-label="Cash flow type">
-            <option value="income">Income</option>
-            <option value="annual_expense">Annual expense</option>
-            <option value="rent">Rent</option>
-            <option value="windfall">Windfall</option>
+            <option value="income">Recurring Annual Income</option>
+            <option value="configurable_income">Configurable Income</option>
+            <option value="annual_expense">Recurring Annual Expense</option>
             <option value="mortgage_simple">Mortgage (amortized)</option>
-            <option value="childcare">Childcare</option>
+            <option value="configurable_expense">Configurable Expense</option>
           </select>
           <button class="btn" id="btnAdd">Add</button>
         </div>
